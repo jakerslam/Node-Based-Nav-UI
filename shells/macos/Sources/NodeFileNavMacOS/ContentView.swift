@@ -13,8 +13,8 @@ struct ContentView: View {
         Double(LayoutConfig.default.base_ring_padding)
     @AppStorage("layout_ring_step") private var ringStep: Double =
         Double(LayoutConfig.default.ring_step)
-
-    private let minNodeGap: Float = LayoutConfig.default.min_node_gap
+    @AppStorage("layout_min_node_gap") private var minNodeGap: Double =
+        Double(LayoutConfig.default.min_node_gap)
 
     private let adapter = FileSystemAdapter()
     private let engine = LayoutEngine()
@@ -26,7 +26,7 @@ struct ContentView: View {
             max_child_radius: minRadius * 2,
             base_ring_padding: Float(baseRingPadding),
             ring_step: Float(ringStep),
-            min_node_gap: minNodeGap
+            min_node_gap: Float(minNodeGap)
         )
     }
 
@@ -63,7 +63,8 @@ struct ContentView: View {
                 LayoutControlsView(
                     minChildRadius: $minChildRadius,
                     baseRingPadding: $baseRingPadding,
-                    ringStep: $ringStep
+                    ringStep: $ringStep,
+                    minNodeGap: $minNodeGap
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
@@ -76,6 +77,7 @@ struct ContentView: View {
             .onChange(of: minChildRadius) { _ in scheduleReload() }
             .onChange(of: baseRingPadding) { _ in scheduleReload() }
             .onChange(of: ringStep) { _ in scheduleReload() }
+            .onChange(of: minNodeGap) { _ in scheduleReload() }
         }
     }
 
@@ -133,6 +135,7 @@ struct LayoutControlsView: View {
     @Binding var minChildRadius: Double
     @Binding var baseRingPadding: Double
     @Binding var ringStep: Double
+    @Binding var minNodeGap: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -160,6 +163,13 @@ struct LayoutControlsView: View {
                 range: 2...30,
                 step: 1
             ) { ringStep = $0 }
+
+            ControlRow(
+                title: "Min gap",
+                value: minNodeGap,
+                range: 0...24,
+                step: 1
+            ) { minNodeGap = $0 }
 
             Text("Max radius = min * 2")
                 .font(.caption2)
@@ -246,6 +256,13 @@ struct NodeNodesView: View {
 
     var body: some View {
         let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+        let placer = LabelPlacer(
+            font: NSFont.systemFont(ofSize: 11),
+            baseOffset: 10,
+            maxOffset: 80,
+            step: 6
+        )
+        let labelPlacements = placer.placements(for: model.nodes, center: center)
 
         ZStack {
             ForEach(model.nodes) { node in
@@ -264,6 +281,7 @@ struct NodeNodesView: View {
                     ChildNodeView(
                         node: node,
                         position: position,
+                        labelPlacement: labelPlacements[node.id],
                         onOpen: onOpen,
                         onNavigate: onNavigate
                     )
@@ -302,27 +320,31 @@ struct CenterNodeView: View {
 struct ChildNodeView: View {
     let node: LayoutNode
     let position: CGPoint
+    let labelPlacement: LabelPlacement?
     let onOpen: (LayoutNode) -> Void
     let onNavigate: (LayoutNode) -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
+        ZStack {
             Circle()
                 .stroke(Color.black, lineWidth: 2)
                 .frame(width: CGFloat(node.radius * 2), height: CGFloat(node.radius * 2))
+                .position(position)
+                .contentShape(Circle())
+                .onTapGesture {
+                    if node.entry_type == .File {
+                        onOpen(node)
+                    } else {
+                        onNavigate(node)
+                    }
+                }
 
-            Text(node.name)
-                .font(.caption2)
-                .foregroundColor(.black)
-                .lineLimit(1)
-        }
-        .position(position)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if node.entry_type == .File {
-                onOpen(node)
-            } else {
-                onNavigate(node)
+            if let placement = labelPlacement, placement.isVisible {
+                Text(node.name)
+                    .font(.system(size: 11))
+                    .foregroundColor(.black)
+                    .lineLimit(1)
+                    .position(placement.position)
             }
         }
     }

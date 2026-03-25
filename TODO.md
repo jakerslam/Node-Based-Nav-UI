@@ -36,3 +36,6 @@
 - Add background indexing daemon design document
 - Add IPC protocol definition for indexer
 - Persist layout controls between launches
+- Add min node gap control
+- Add collision-aware label placement
+- Add indexer daemon stub
