@@ -57,8 +57,8 @@ pub struct LayoutConfig {
 impl Default for LayoutConfig {
     fn default() -> Self {
         Self {
-            min_child_radius: 24.0,
-            max_child_radius: 48.0,
+            min_child_radius: 32.0,
+            max_child_radius: 39.36,
             base_ring_padding: 16.0,
             ring_step: 10.0,
             min_node_gap: 8.0,
@@ -113,8 +113,8 @@ fn validate_config(config: &LayoutConfig) -> Result<(), ConfigError> {
         return Err(ConfigError::NonPositiveRadius);
     }
 
-    let expected = config.min_child_radius * 2.0;
-    if (config.max_child_radius - expected).abs() > 0.001 {
+    let ratio = config.max_child_radius / config.min_child_radius;
+    if ratio < 1.0 || ratio > 1.23 {
         return Err(ConfigError::InvalidScaleRatio);
     }
 
@@ -216,7 +216,6 @@ pub fn layout_directory_with_config(
 
         if required_total > circumference {
             ring_radius = required_total / std::f32::consts::TAU;
-            circumference = std::f32::consts::TAU * ring_radius;
         }
 
         let mut arc_cursor = 0.0f32;

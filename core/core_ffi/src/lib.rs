@@ -1,4 +1,4 @@
-use core_engine::{layout_directory, layout_directory_with_config, DirectorySnapshot, LayoutConfig};
+use core_engine::{layout_directory_with_config, DirectorySnapshot, LayoutConfig};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 

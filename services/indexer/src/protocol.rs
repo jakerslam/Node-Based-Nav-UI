@@ -31,9 +31,17 @@ pub enum Request {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct RequestEnvelope {
+    pub id: String,
+    #[serde(flatten)]
+    pub request: Request,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ErrorResponse {
     pub code: String,
     pub message: String,
+    pub details: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,19 +50,12 @@ pub enum Response {
     GetSnapshot { ok: Option<DirectorySnapshot>, error: Option<ErrorResponse> },
     Invalidate { ok: Option<bool>, error: Option<ErrorResponse> },
     Search { ok: Option<Vec<String>>, error: Option<ErrorResponse> },
+    Error { error: ErrorResponse },
 }
 
-impl Response {
-    pub fn not_implemented(request: &Request) -> Self {
-        let error = ErrorResponse {
-            code: "not_implemented".to_string(),
-            message: "Indexer IPC stub".to_string(),
-        };
-
-        match request {
-            Request::GetSnapshot { .. } => Response::GetSnapshot { ok: None, error: Some(error) },
-            Request::Invalidate { .. } => Response::Invalidate { ok: None, error: Some(error) },
-            Request::Search { .. } => Response::Search { ok: None, error: Some(error) },
-        }
-    }
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ResponseEnvelope {
+    pub id: String,
+    #[serde(flatten)]
+    pub response: Response,
 }

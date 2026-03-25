@@ -1,5 +1,18 @@
 {
-  "version": "1.0",
+  "version": "1.1",
+  "envelope": {
+    "request": {
+      "id": "string",
+      "type": "GetSnapshot|Invalidate|Search",
+      "payload": "object"
+    },
+    "response": {
+      "id": "string",
+      "type": "GetSnapshot|Invalidate|Search|Error",
+      "ok": "object|boolean|array|null",
+      "error": "Error|null"
+    }
+  },
   "types": {
     "DirectorySnapshot": {
       "path": "string",
@@ -14,7 +27,8 @@
     },
     "Error": {
       "code": "string",
-      "message": "string"
+      "message": "string",
+      "details": "object|null"
     }
   },
   "requests": {
@@ -40,6 +54,9 @@
     },
     "Search": {
       "ok": ["string"],
+      "error": "Error"
+    },
+    "Error": {
       "error": "Error"
     }
   },

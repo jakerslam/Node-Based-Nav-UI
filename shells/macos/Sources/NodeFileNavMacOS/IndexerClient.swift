@@ -6,7 +6,9 @@ struct IndexerClient {
     private let timeout: TimeInterval = 0.5
 
     func getSnapshot(path: String) -> DirectorySnapshot? {
+        let requestId = UUID().uuidString
         let request = [
+            "id": requestId,
             "type": "GetSnapshot",
             "payload": ["path": path]
         ] as [String: Any]
@@ -15,20 +17,28 @@ struct IndexerClient {
             return nil
         }
 
-        guard let type = response["type"] as? String, type == "GetSnapshot" else {
+        if let responseId = response["id"] as? String, responseId != requestId {
             return nil
         }
 
-        guard let ok = response["ok"] as? [String: Any] else {
+        guard let type = response["type"] as? String else {
             return nil
         }
 
-        do {
-            let data = try JSONSerialization.data(withJSONObject: ok, options: [])
-            return try JSONDecoder().decode(DirectorySnapshot.self, from: data)
-        } catch {
+        if type == "Error" {
             return nil
         }
+
+        if type == "GetSnapshot", let ok = response["ok"] as? [String: Any] {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: ok, options: [])
+                return try JSONDecoder().decode(DirectorySnapshot.self, from: data)
+            } catch {
+                return nil
+            }
+        }
+
+        return nil
     }
 
     private func send(request: [String: Any]) -> [String: Any]? {
@@ -57,7 +67,7 @@ struct IndexerClient {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
-        socketPath.withCString { cstr in
+        _ = socketPath.withCString { cstr in
             strncpy(&addr.sun_path.0, cstr, maxLen - 1)
         }
 
@@ -72,7 +82,9 @@ struct IndexerClient {
             return nil
         }
 
-        var tv = timeval(tv_sec: Int(timeout), tv_usec: Int((timeout - floor(timeout)) * 1_000_000))
+        let seconds = Int(timeout)
+        let micros = Int32((timeout - floor(timeout)) * 1_000_000)
+        var tv = timeval(tv_sec: seconds, tv_usec: micros)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
         var bytes = [UInt8](data)

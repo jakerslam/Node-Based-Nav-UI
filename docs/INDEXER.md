@@ -27,6 +27,10 @@ Maintain a cached view of filesystem metadata so the UI can load large directori
 - Unix socket: `/tmp/node_file_nav_indexer.sock` (line-delimited JSON)
 - Windows TCP: `127.0.0.1:7345` (line-delimited JSON)
 
+## Protocol Notes
+- Requests and responses include an `id` for correlation.
+- Errors include `code`, `message`, and optional `details`.
+
 ## API (Sketch)
 - `GetSnapshot(path) -> DirectorySnapshot`
 - `Invalidate(path)`

@@ -1,7 +1,8 @@
-mod protocol;
-
-use protocol::{DirectoryEntry, DirectorySnapshot, EntryType, Request, Response};
-use rusqlite::{params, Connection};
+use node_file_nav_indexer::protocol::{
+    DirectoryEntry, DirectorySnapshot, EntryType, Request, RequestEnvelope, Response,
+    ResponseEnvelope,
+};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -170,33 +171,43 @@ fn handle_tcp_client(stream: TcpStream) {
 }
 
 fn handle_request(line: &str) -> String {
-    let request = match serde_json::from_str::<Request>(line) {
-        Ok(request) => request,
+    let envelope = match serde_json::from_str::<RequestEnvelope>(line) {
+        Ok(envelope) => envelope,
         Err(err) => {
-            let error = serde_json::json!({
-                "type": "Error",
-                "error": { "code": "invalid_request", "message": err.to_string() }
+            let error = node_file_nav_indexer::protocol::ErrorResponse {
+                code: "invalid_request".to_string(),
+                message: err.to_string(),
+                details: None,
+            };
+            let response = Response::Error { error };
+            let response_envelope = ResponseEnvelope {
+                id: "unknown".to_string(),
+                response,
+            };
+            return serde_json::to_string(&response_envelope).unwrap_or_else(|_| {
+                "{\"id\":\"unknown\",\"type\":\"Error\",\"error\":{\"code\":\"serialization\",\"message\":\"failed\"}}"
+                    .to_string()
             });
-            return error.to_string();
         }
     };
 
-    let response = match handle_request_with_cache(&request) {
+    let response = match handle_request_with_cache(&envelope.request) {
         Ok(response) => response,
         Err(err) => {
-            let error = protocol::ErrorResponse {
+            let error = node_file_nav_indexer::protocol::ErrorResponse {
                 code: "internal_error".to_string(),
                 message: err,
+                details: None,
             };
-            match request {
-                Request::GetSnapshot { .. } => Response::GetSnapshot { ok: None, error: Some(error) },
-                Request::Invalidate { .. } => Response::Invalidate { ok: None, error: Some(error) },
-                Request::Search { .. } => Response::Search { ok: None, error: Some(error) },
-            }
+            Response::Error { error }
         }
     };
-    serde_json::to_string(&response).unwrap_or_else(|_| {
-        "{\"type\":\"Error\",\"error\":{\"code\":\"serialization\",\"message\":\"failed\"}}"
+    let response_envelope = ResponseEnvelope {
+        id: envelope.id,
+        response,
+    };
+    serde_json::to_string(&response_envelope).unwrap_or_else(|_| {
+        "{\"id\":\"unknown\",\"type\":\"Error\",\"error\":{\"code\":\"serialization\",\"message\":\"failed\"}}"
             .to_string()
     })
 }
@@ -208,7 +219,7 @@ fn handle_request_with_cache(request: &Request) -> Result<Response, String> {
 
     match request {
         Request::GetSnapshot { path } => {
-            let snapshot = snapshot_directory(path)?;
+            let snapshot = snapshot_directory(path, &conn)?;
             store_snapshot(&conn, &snapshot)?;
             Ok(Response::GetSnapshot {
                 ok: Some(snapshot),
@@ -247,13 +258,22 @@ fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
         );
         CREATE TABLE IF NOT EXISTS directories (
             path TEXT PRIMARY KEY,
+            total_size INTEGER NOT NULL DEFAULT 0,
             last_indexed INTEGER NOT NULL
         );
         \"\",
     )
+    .map_err(|e| e)?;
+
+    let _ = conn.execute(
+        \"ALTER TABLE directories ADD COLUMN total_size INTEGER NOT NULL DEFAULT 0\",
+        [],
+    );
+
+    Ok(())
 }
 
-fn snapshot_directory(path: &str) -> Result<DirectorySnapshot, String> {
+fn snapshot_directory(path: &str, conn: &Connection) -> Result<DirectorySnapshot, String> {
     let mut entries: Vec<DirectoryEntry> = Vec::new();
     let read_dir = fs::read_dir(path).map_err(|e| e.to_string())?;
 
@@ -266,10 +286,11 @@ fn snapshot_directory(path: &str) -> Result<DirectorySnapshot, String> {
         } else {
             EntryType::File
         };
+        let entry_path = entry.path().to_string_lossy().to_string();
         let size_bytes = if entry_type == EntryType::File {
             metadata.len()
         } else {
-            0
+            lookup_directory_size(conn, &entry_path).unwrap_or(0)
         };
         let mtime = metadata
             .modified()
@@ -280,7 +301,7 @@ fn snapshot_directory(path: &str) -> Result<DirectorySnapshot, String> {
 
         entries.push(DirectoryEntry {
             name: entry.file_name().to_string_lossy().to_string(),
-            path: entry.path().to_string_lossy().to_string(),
+            path: entry_path,
             entry_type,
             size_bytes,
             mtime,
@@ -295,9 +316,14 @@ fn snapshot_directory(path: &str) -> Result<DirectorySnapshot, String> {
 
 fn store_snapshot(conn: &Connection, snapshot: &DirectorySnapshot) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let total_size: i64 = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.size_bytes as i64)
+        .sum();
     tx.execute(
-        \"INSERT OR REPLACE INTO directories (path, last_indexed) VALUES (?1, ?2)\",
-        params![snapshot.path, now_epoch()],
+        \"INSERT OR REPLACE INTO directories (path, total_size, last_indexed) VALUES (?1, ?2, ?3)\",
+        params![snapshot.path, total_size, now_epoch()],
     )
     .map_err(|e| e.to_string())?;
 
@@ -353,6 +379,18 @@ fn search_paths(conn: &Connection, query: &str, mode: &str) -> Result<Vec<String
         results.push(row.map_err(|e| e.to_string())?);
     }
     Ok(results)
+}
+
+fn lookup_directory_size(conn: &Connection, path: &str) -> Option<u64> {
+    conn.query_row(
+        \"SELECT total_size FROM directories WHERE path = ?1\",
+        params![path],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .map(|value| value.max(0) as u64)
 }
 
 fn now_epoch() -> i64 {

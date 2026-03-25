@@ -7,15 +7,6 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var watcher = DirectoryWatcher()
     @State private var reloadWorkItem: DispatchWorkItem?
-    @AppStorage("layout_min_child_radius") private var minChildRadius: Double =
-        Double(LayoutConfig.default.min_child_radius)
-    @AppStorage("layout_base_ring_padding") private var baseRingPadding: Double =
-        Double(LayoutConfig.default.base_ring_padding)
-    @AppStorage("layout_ring_step") private var ringStep: Double =
-        Double(LayoutConfig.default.ring_step)
-    @AppStorage("layout_min_node_gap") private var minNodeGap: Double =
-        Double(LayoutConfig.default.min_node_gap)
-
     @State private var panOffset: CGSize = .zero
     @State private var lastPanOffset: CGSize = .zero
     @State private var zoomScale: CGFloat = 1.0
@@ -26,17 +17,8 @@ struct ContentView: View {
 
     private let adapter = FileSystemAdapter()
     private let engine = LayoutEngine()
-    private let centerRadius: Float = 80
-    private var layoutConfig: LayoutConfig {
-        let minRadius = Float(minChildRadius)
-        return LayoutConfig(
-            min_child_radius: minRadius,
-            max_child_radius: minRadius * 2,
-            base_ring_padding: Float(baseRingPadding),
-            ring_step: Float(ringStep),
-            min_node_gap: Float(minNodeGap)
-        )
-    }
+    private let layoutConfig = LayoutConfig.default
+    private var centerRadius: Float { layoutConfig.max_child_radius }
 
     var body: some View {
         GeometryReader { geo in
@@ -75,13 +57,6 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
 
-                LayoutControlsView(
-                    minChildRadius: $minChildRadius,
-                    baseRingPadding: $baseRingPadding,
-                    ringStep: $ringStep,
-                    minNodeGap: $minNodeGap
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             .onAppear {
                 watcher.setHandler {
@@ -89,10 +64,6 @@ struct ContentView: View {
                 }
                 load(path: currentPath)
             }
-            .onChange(of: minChildRadius) { _ in scheduleReload() }
-            .onChange(of: baseRingPadding) { _ in scheduleReload() }
-            .onChange(of: ringStep) { _ in scheduleReload() }
-            .onChange(of: minNodeGap) { _ in scheduleReload() }
             .gesture(dragGesture.simultaneously(with: zoomGesture))
         }
     }
@@ -217,90 +188,6 @@ struct ContentView: View {
     }
 }
 
-struct LayoutControlsView: View {
-    @Binding var minChildRadius: Double
-    @Binding var baseRingPadding: Double
-    @Binding var ringStep: Double
-    @Binding var minNodeGap: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Layout")
-                .font(.caption)
-                .bold()
-
-            ControlRow(
-                title: "Min radius",
-                value: minChildRadius,
-                range: 12...64,
-                step: 1
-            ) { minChildRadius = $0 }
-
-            ControlRow(
-                title: "Ring padding",
-                value: baseRingPadding,
-                range: 4...40,
-                step: 1
-            ) { baseRingPadding = $0 }
-
-            ControlRow(
-                title: "Ring step",
-                value: ringStep,
-                range: 2...30,
-                step: 1
-            ) { ringStep = $0 }
-
-            ControlRow(
-                title: "Min gap",
-                value: minNodeGap,
-                range: 0...24,
-                step: 1
-            ) { minNodeGap = $0 }
-
-            Text("Max radius = min * 2")
-                .font(.caption2)
-                .foregroundColor(.gray)
-        }
-        .padding(12)
-        .background(Color.white.opacity(0.95))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.black.opacity(0.2), lineWidth: 1)
-        )
-        .padding()
-    }
-}
-
-struct ControlRow: View {
-    let title: String
-    let value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let onChange: (Double) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                    .font(.caption)
-                Spacer()
-                Text(String(format: "%.0f", value))
-                    .font(.caption2)
-                    .foregroundColor(.gray)
-            }
-
-            Slider(
-                value: Binding(
-                    get: { value },
-                    set: { onChange($0) }
-                ),
-                in: range,
-                step: step
-            )
-        }
-    }
-}
-
 struct NodeEdgesView: View {
     let model: LayoutModel
     let canvasSize: CGSize
@@ -313,20 +200,47 @@ struct NodeEdgesView: View {
                 x: size.width / 2 + panOffset.width,
                 y: size.height / 2 + panOffset.height
             )
-            let nodeMap = Dictionary(uniqueKeysWithValues: model.nodes.map { ($0.id, $0) })
+            let scaledNodes = model.nodes.map { node in
+                LayoutNode(
+                    id: node.id,
+                    name: node.name,
+                    path: node.path,
+                    entry_type: node.entry_type,
+                    x: node.x * Float(zoomScale),
+                    y: node.y * Float(zoomScale),
+                    radius: node.radius * Float(zoomScale),
+                    is_center: node.is_center
+                )
+            }
+            let nodeMap = Dictionary(uniqueKeysWithValues: scaledNodes.map { ($0.id, $0) })
 
             for edge in model.edges {
                 guard let fromNode = nodeMap[edge.from_id], let toNode = nodeMap[edge.to_id] else {
                     continue
                 }
 
+                let fromCenter = CGPoint(
+                    x: center.x + CGFloat(fromNode.x),
+                    y: center.y + CGFloat(fromNode.y)
+                )
+                let toCenter = CGPoint(
+                    x: center.x + CGFloat(toNode.x),
+                    y: center.y + CGFloat(toNode.y)
+                )
+
+                let dx = toCenter.x - fromCenter.x
+                let dy = toCenter.y - fromCenter.y
+                let distance = max(sqrt(dx * dx + dy * dy), 1)
+                let ux = dx / distance
+                let uy = dy / distance
+
                 let fromPoint = CGPoint(
-                    x: center.x + CGFloat(fromNode.x) * zoomScale,
-                    y: center.y + CGFloat(fromNode.y) * zoomScale
+                    x: fromCenter.x + ux * CGFloat(fromNode.radius),
+                    y: fromCenter.y + uy * CGFloat(fromNode.radius)
                 )
                 let toPoint = CGPoint(
-                    x: center.x + CGFloat(toNode.x) * zoomScale,
-                    y: center.y + CGFloat(toNode.y) * zoomScale
+                    x: toCenter.x - ux * CGFloat(toNode.radius),
+                    y: toCenter.y - uy * CGFloat(toNode.radius)
                 )
 
                 var path = Path()
@@ -435,17 +349,11 @@ struct CenterNodeView: View {
             Circle()
                 .stroke(Color.black, lineWidth: 2)
                 .frame(width: CGFloat(node.radius * 2), height: CGFloat(node.radius * 2))
+                .contentShape(Circle())
+                .onTapGesture(perform: onNavigateUp)
 
-            Button(action: onNavigateUp) {
-                ZStack {
-                    Circle()
-                        .stroke(Color.black, lineWidth: 2)
-                        .frame(width: 52, height: 52)
-                    Image(systemName: "arrow.uturn.left")
-                        .foregroundColor(.black)
-                }
-            }
-            .buttonStyle(.plain)
+            Image(systemName: "arrow.uturn.left")
+                .foregroundColor(.black)
         }
         .position(position)
     }

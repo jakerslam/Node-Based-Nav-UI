@@ -10,6 +10,11 @@ Thumbs.db
 
 # Rust
 /target/
+/core/target/
+/core/Cargo.lock
+
+# SwiftPM
+/shells/macos/.build/
 
 # Node / tooling (if any)
 /node_modules/

@@ -1,7 +1,7 @@
 # TODO
 
 ## Architecture + Scaffolding
-- Define IPC protocol for indexer
+- Add tests for indexer cache
 
 ## Prototype Shell (macOS first)
 - Local filesystem adapter + metadata collection
@@ -35,6 +35,9 @@
 - Expose layout config via UI controls
 - Add background indexing daemon design document
 - Add IPC protocol definition for indexer
+- Add request IDs and structured errors to IPC
+- Add indexer CLI client
+- Use indexer cache for directory size estimates
 - Persist layout controls between launches
 - Add min node gap control
 - Add collision-aware label placement

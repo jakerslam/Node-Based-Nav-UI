@@ -52,7 +52,8 @@ fn child_radius_scales_between_min_and_max() {
     let min = child_radii.first().copied().unwrap();
     let max = child_radii.last().copied().unwrap();
 
-    assert_eq!(max, min * 2.0);
+    assert!(max >= min);
+    assert!(max <= min * 1.23);
 }
 
 #[test]
@@ -60,7 +61,7 @@ fn config_allows_radius_tuning_with_ratio() {
     let snapshot = sample_snapshot();
     let config = LayoutConfig {
         min_child_radius: 30.0,
-        max_child_radius: 60.0,
+        max_child_radius: 36.9,
         base_ring_padding: 20.0,
         ring_step: 12.0,
         min_node_gap: 6.0,
@@ -81,7 +82,7 @@ fn config_allows_radius_tuning_with_ratio() {
     let max = child_radii.last().copied().unwrap();
 
     assert_eq!(min, 30.0);
-    assert_eq!(max, 60.0);
+    assert_eq!(max, 36.9);
 }
 
 #[test]
