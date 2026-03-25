@@ -23,6 +23,10 @@ Maintain a cached view of filesystem metadata so the UI can load large directori
 - Linux: DBus or UNIX domain sockets
 - Protocol definition: `docs/indexer_protocol.json`
 
+### IPC Skeleton (Current)
+- Unix socket: `/tmp/node_file_nav_indexer.sock` (line-delimited JSON)
+- Windows TCP: `127.0.0.1:7345` (line-delimited JSON)
+
 ## API (Sketch)
 - `GetSnapshot(path) -> DirectorySnapshot`
 - `Invalidate(path)`

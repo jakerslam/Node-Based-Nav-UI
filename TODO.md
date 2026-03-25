@@ -39,3 +39,6 @@
 - Add min node gap control
 - Add collision-aware label placement
 - Add indexer daemon stub
+- Add IPC skeleton for indexer stub
+- Add label truncation + hover reveal
+- Prevent label overlap with nodes

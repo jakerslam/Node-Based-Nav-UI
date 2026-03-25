@@ -253,6 +253,7 @@ struct NodeNodesView: View {
     let onOpen: (LayoutNode) -> Void
     let onNavigate: (LayoutNode) -> Void
     let onNavigateUp: () -> Void
+    @State private var hoveredNodeId: UInt32?
 
     var body: some View {
         let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
@@ -260,9 +261,12 @@ struct NodeNodesView: View {
             font: NSFont.systemFont(ofSize: 11),
             baseOffset: 10,
             maxOffset: 80,
-            step: 6
+            step: 6,
+            maxLabelWidth: 120,
+            nodePadding: 6
         )
         let labelPlacements = placer.placements(for: model.nodes, center: center)
+        let nodeMap = Dictionary(uniqueKeysWithValues: model.nodes.map { ($0.id, $0) })
 
         ZStack {
             ForEach(model.nodes) { node in
@@ -282,10 +286,32 @@ struct NodeNodesView: View {
                         node: node,
                         position: position,
                         labelPlacement: labelPlacements[node.id],
+                        isHovered: hoveredNodeId == node.id,
+                        onHover: { isHovering in
+                            hoveredNodeId = isHovering ? node.id : nil
+                        },
                         onOpen: onOpen,
                         onNavigate: onNavigate
                     )
                 }
+            }
+
+            if let hoveredId = hoveredNodeId, let hoveredNode = nodeMap[hoveredId] {
+                let hoverPosition = CGPoint(
+                    x: center.x + CGFloat(hoveredNode.x),
+                    y: center.y + CGFloat(hoveredNode.y) - CGFloat(hoveredNode.radius) - 20
+                )
+
+                Text(hoveredNode.name)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.black)
+                    .padding(6)
+                    .background(Color.white.opacity(0.95))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.black.opacity(0.2), lineWidth: 1)
+                    )
+                    .position(hoverPosition)
             }
         }
     }
@@ -321,6 +347,8 @@ struct ChildNodeView: View {
     let node: LayoutNode
     let position: CGPoint
     let labelPlacement: LabelPlacement?
+    let isHovered: Bool
+    let onHover: (Bool) -> Void
     let onOpen: (LayoutNode) -> Void
     let onNavigate: (LayoutNode) -> Void
 
@@ -331,6 +359,12 @@ struct ChildNodeView: View {
                 .frame(width: CGFloat(node.radius * 2), height: CGFloat(node.radius * 2))
                 .position(position)
                 .contentShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(Color.black.opacity(isHovered ? 0.5 : 0.0), lineWidth: 3)
+                        .frame(width: CGFloat(node.radius * 2 + 4), height: CGFloat(node.radius * 2 + 4))
+                        .position(position)
+                )
                 .onTapGesture {
                     if node.entry_type == .File {
                         onOpen(node)
@@ -338,9 +372,10 @@ struct ChildNodeView: View {
                         onNavigate(node)
                     }
                 }
+                .onHover { onHover($0) }
 
             if let placement = labelPlacement, placement.isVisible {
-                Text(node.name)
+                Text(placement.text)
                     .font(.system(size: 11))
                     .foregroundColor(.black)
                     .lineLimit(1)
