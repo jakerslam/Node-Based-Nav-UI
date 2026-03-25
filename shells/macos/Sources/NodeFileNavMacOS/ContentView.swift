@@ -7,11 +7,21 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var watcher = DirectoryWatcher()
     @State private var reloadWorkItem: DispatchWorkItem?
+    @State private var minChildRadius: Float = LayoutConfig.default.min_child_radius
+    @State private var baseRingPadding: Float = LayoutConfig.default.base_ring_padding
+    @State private var ringStep: Float = LayoutConfig.default.ring_step
 
     private let adapter = FileSystemAdapter()
     private let engine = LayoutEngine()
     private let centerRadius: Float = 80
-    private let layoutConfig = LayoutConfig.default
+    private var layoutConfig: LayoutConfig {
+        LayoutConfig(
+            min_child_radius: minChildRadius,
+            max_child_radius: minChildRadius * 2,
+            base_ring_padding: baseRingPadding,
+            ring_step: ringStep
+        )
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -42,6 +52,13 @@ struct ContentView: View {
                         .padding()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+
+                LayoutControlsView(
+                    minChildRadius: $minChildRadius,
+                    baseRingPadding: $baseRingPadding,
+                    ringStep: $ringStep
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             .onAppear {
                 watcher.setHandler {
@@ -49,6 +66,9 @@ struct ContentView: View {
                 }
                 load(path: currentPath)
             }
+            .onChange(of: minChildRadius) { _ in scheduleReload() }
+            .onChange(of: baseRingPadding) { _ in scheduleReload() }
+            .onChange(of: ringStep) { _ in scheduleReload() }
         }
     }
 
@@ -99,6 +119,82 @@ struct ContentView: View {
             return
         }
         load(path: parent)
+    }
+}
+
+struct LayoutControlsView: View {
+    @Binding var minChildRadius: Float
+    @Binding var baseRingPadding: Float
+    @Binding var ringStep: Float
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Layout")
+                .font(.caption)
+                .bold()
+
+            ControlRow(
+                title: "Min radius",
+                value: minChildRadius,
+                range: 12...64,
+                step: 1
+            ) { minChildRadius = $0 }
+
+            ControlRow(
+                title: "Ring padding",
+                value: baseRingPadding,
+                range: 4...40,
+                step: 1
+            ) { baseRingPadding = $0 }
+
+            ControlRow(
+                title: "Ring step",
+                value: ringStep,
+                range: 2...30,
+                step: 1
+            ) { ringStep = $0 }
+
+            Text("Max radius = min * 2")
+                .font(.caption2)
+                .foregroundColor(.gray)
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.95))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.black.opacity(0.2), lineWidth: 1)
+        )
+        .padding()
+    }
+}
+
+struct ControlRow: View {
+    let title: String
+    let value: Float
+    let range: ClosedRange<Float>
+    let step: Float
+    let onChange: (Float) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.caption)
+                Spacer()
+                Text(String(format: "%.0f", value))
+                    .font(.caption2)
+                    .foregroundColor(.gray)
+            }
+
+            Slider(
+                value: Binding(
+                    get: { Double(value) },
+                    set: { onChange(Float($0)) }
+                ),
+                in: Double(range.lowerBound)...Double(range.upperBound),
+                step: Double(step)
+            )
+        }
     }
 }
 

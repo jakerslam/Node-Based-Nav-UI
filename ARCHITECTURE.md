@@ -20,6 +20,7 @@ The system is split into a portable Rust core and OS-native shells. The core own
    - Precompute metadata and previews
    - Maintain cache for large directories
    - Communicate via IPC to shells
+   - Design details: `docs/INDEXER.md`
 
 ## Data Flow
 1. Shell requests directory snapshot (FS + metadata).

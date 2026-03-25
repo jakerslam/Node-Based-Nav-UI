@@ -1,7 +1,7 @@
 # TODO
 
 ## Architecture + Scaffolding
-- Expose layout config via UI controls (optional)
+- Add IPC protocol definition for indexer (if built)
 
 ## Prototype Shell (macOS first)
 - Local filesystem adapter + metadata collection
@@ -13,7 +13,7 @@
 - Zoom/pan (if needed)
 
 ## Systems
-- Add background indexing daemon design
+- Prototype indexer daemon (optional)
 - Optional indexer daemon design
 
 ## Docs
@@ -32,3 +32,5 @@
 - Add snapshot validation rules
 - Add file watcher integration for live updates
 - Improve directory size estimation using metadata
+- Expose layout config via UI controls
+- Add background indexing daemon design document
