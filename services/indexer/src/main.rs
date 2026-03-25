@@ -1,7 +1,10 @@
 mod protocol;
 
-use protocol::{Request, Response};
+use protocol::{DirectoryEntry, DirectorySnapshot, EntryType, Request, Response};
+use rusqlite::{params, Connection};
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -178,9 +181,183 @@ fn handle_request(line: &str) -> String {
         }
     };
 
-    let response = Response::not_implemented(&request);
+    let response = match handle_request_with_cache(&request) {
+        Ok(response) => response,
+        Err(err) => {
+            let error = protocol::ErrorResponse {
+                code: "internal_error".to_string(),
+                message: err,
+            };
+            match request {
+                Request::GetSnapshot { .. } => Response::GetSnapshot { ok: None, error: Some(error) },
+                Request::Invalidate { .. } => Response::Invalidate { ok: None, error: Some(error) },
+                Request::Search { .. } => Response::Search { ok: None, error: Some(error) },
+            }
+        }
+    };
     serde_json::to_string(&response).unwrap_or_else(|_| {
         "{\"type\":\"Error\",\"error\":{\"code\":\"serialization\",\"message\":\"failed\"}}"
             .to_string()
     })
+}
+
+fn handle_request_with_cache(request: &Request) -> Result<Response, String> {
+    let db_path = indexer_db_path()?;
+    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+    ensure_schema(&conn).map_err(|e| e.to_string())?;
+
+    match request {
+        Request::GetSnapshot { path } => {
+            let snapshot = snapshot_directory(path)?;
+            store_snapshot(&conn, &snapshot)?;
+            Ok(Response::GetSnapshot {
+                ok: Some(snapshot),
+                error: None,
+            })
+        }
+        Request::Invalidate { path } => {
+            invalidate_path(&conn, path)?;
+            Ok(Response::Invalidate { ok: Some(true), error: None })
+        }
+        Request::Search { query, mode } => {
+            let results = search_paths(&conn, query, mode)?;
+            Ok(Response::Search { ok: Some(results), error: None })
+        }
+    }
+}
+
+fn indexer_db_path() -> Result<PathBuf, String> {
+    let base = dirs::data_local_dir()
+        .ok_or_else(|| "no data directory available".to_string())?;
+    let dir = base.join("node_file_nav");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("indexer.db"))
+}
+
+fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        \"\"
+        CREATE TABLE IF NOT EXISTS entries (
+            path TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            entry_type TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            mtime INTEGER NOT NULL,
+            parent TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS directories (
+            path TEXT PRIMARY KEY,
+            last_indexed INTEGER NOT NULL
+        );
+        \"\",
+    )
+}
+
+fn snapshot_directory(path: &str) -> Result<DirectorySnapshot, String> {
+    let mut entries: Vec<DirectoryEntry> = Vec::new();
+    let read_dir = fs::read_dir(path).map_err(|e| e.to_string())?;
+
+    for entry in read_dir {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let metadata = entry.metadata().map_err(|e| e.to_string())?;
+        let file_type = metadata.file_type();
+        let entry_type = if file_type.is_dir() {
+            EntryType::Directory
+        } else {
+            EntryType::File
+        };
+        let size_bytes = if entry_type == EntryType::File {
+            metadata.len()
+        } else {
+            0
+        };
+        let mtime = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        entries.push(DirectoryEntry {
+            name: entry.file_name().to_string_lossy().to_string(),
+            path: entry.path().to_string_lossy().to_string(),
+            entry_type,
+            size_bytes,
+            mtime,
+        });
+    }
+
+    Ok(DirectorySnapshot {
+        path: path.to_string(),
+        entries,
+    })
+}
+
+fn store_snapshot(conn: &Connection, snapshot: &DirectorySnapshot) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        \"INSERT OR REPLACE INTO directories (path, last_indexed) VALUES (?1, ?2)\",
+        params![snapshot.path, now_epoch()],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.execute(\"DELETE FROM entries WHERE parent = ?1\", params![snapshot.path])
+        .map_err(|e| e.to_string())?;
+
+    for entry in &snapshot.entries {
+        tx.execute(
+            \"INSERT OR REPLACE INTO entries (path, name, entry_type, size_bytes, mtime, parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)\",
+            params![
+                entry.path,
+                entry.name,
+                match entry.entry_type {
+                    EntryType::File => \"file\",
+                    EntryType::Directory => \"directory\",
+                },
+                entry.size_bytes as i64,
+                entry.mtime,
+                snapshot.path
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn invalidate_path(conn: &Connection, path: &str) -> Result<(), String> {
+    conn.execute(\"DELETE FROM entries WHERE parent = ?1\", params![path])
+        .map_err(|e| e.to_string())?;
+    conn.execute(\"DELETE FROM directories WHERE path = ?1\", params![path])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn search_paths(conn: &Connection, query: &str, mode: &str) -> Result<Vec<String>, String> {
+    let like = match mode {
+        \"prefix\" => format!(\"{}%\", query),
+        _ => format!(\"%{}%\", query),
+    };
+
+    let mut stmt = conn
+        .prepare(\"SELECT path FROM entries WHERE path LIKE ?1 ORDER BY path LIMIT 200\")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![like], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+
+    let mut results = Vec::new();
+    for row in rows {
+        results.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(results)
+}
+
+fn now_epoch() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }

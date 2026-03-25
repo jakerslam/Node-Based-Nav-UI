@@ -16,6 +16,14 @@ struct ContentView: View {
     @AppStorage("layout_min_node_gap") private var minNodeGap: Double =
         Double(LayoutConfig.default.min_node_gap)
 
+    @State private var panOffset: CGSize = .zero
+    @State private var lastPanOffset: CGSize = .zero
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var lastZoomScale: CGFloat = 1.0
+    @State private var inertiaTimer: Timer?
+    @State private var lastDragTime: TimeInterval = 0
+    @State private var lastDragTranslation: CGSize = .zero
+
     private let adapter = FileSystemAdapter()
     private let engine = LayoutEngine()
     private let centerRadius: Float = 80
@@ -37,10 +45,17 @@ struct ContentView: View {
                     .ignoresSafeArea()
 
                 if let model = layoutModel {
-                    NodeEdgesView(model: model, canvasSize: geo.size)
+                    NodeEdgesView(
+                        model: model,
+                        canvasSize: geo.size,
+                        panOffset: panOffset,
+                        zoomScale: zoomScale
+                    )
                     NodeNodesView(
                         model: model,
                         canvasSize: geo.size,
+                        panOffset: panOffset,
+                        zoomScale: zoomScale,
                         onOpen: handleOpen,
                         onNavigate: handleNavigate,
                         onNavigateUp: handleNavigateUp
@@ -78,6 +93,7 @@ struct ContentView: View {
             .onChange(of: baseRingPadding) { _ in scheduleReload() }
             .onChange(of: ringStep) { _ in scheduleReload() }
             .onChange(of: minNodeGap) { _ in scheduleReload() }
+            .gesture(dragGesture.simultaneously(with: zoomGesture))
         }
     }
 
@@ -128,6 +144,76 @@ struct ContentView: View {
             return
         }
         load(path: parent)
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                stopInertia()
+                if lastDragTime == 0 {
+                    lastDragTime = value.time.timeIntervalSince1970
+                    lastDragTranslation = value.translation
+                    lastPanOffset = panOffset
+                }
+                panOffset = CGSize(
+                    width: lastPanOffset.width + value.translation.width,
+                    height: lastPanOffset.height + value.translation.height
+                )
+
+                let now = value.time.timeIntervalSince1970
+                let dt = max(now - lastDragTime, 0.001)
+                let dx = value.translation.width - lastDragTranslation.width
+                let dy = value.translation.height - lastDragTranslation.height
+                let velocity = CGSize(width: dx / dt, height: dy / dt)
+                lastDragTime = now
+                lastDragTranslation = value.translation
+                panVelocity = velocity
+            }
+            .onEnded { _ in
+                lastPanOffset = panOffset
+                lastDragTime = 0
+                lastDragTranslation = .zero
+                startInertia()
+            }
+    }
+
+    @State private var panVelocity: CGSize = .zero
+
+    private var zoomGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                stopInertia()
+                let next = lastZoomScale * value
+                zoomScale = min(max(next, 0.3), 3.0)
+            }
+            .onEnded { _ in
+                lastZoomScale = zoomScale
+            }
+    }
+
+    private func startInertia() {
+        let threshold: CGFloat = 30
+        let speed = hypot(panVelocity.width, panVelocity.height)
+        guard speed > threshold else { return }
+
+        let decay: CGFloat = 0.90
+        inertiaTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
+            panVelocity = CGSize(width: panVelocity.width * decay, height: panVelocity.height * decay)
+            panOffset = CGSize(
+                width: panOffset.width + panVelocity.width * (1.0 / 60.0),
+                height: panOffset.height + panVelocity.height * (1.0 / 60.0)
+            )
+
+            if hypot(panVelocity.width, panVelocity.height) < 5 {
+                stopInertia()
+                lastPanOffset = panOffset
+            }
+        }
+    }
+
+    private func stopInertia() {
+        inertiaTimer?.invalidate()
+        inertiaTimer = nil
     }
 }
 
@@ -218,10 +304,15 @@ struct ControlRow: View {
 struct NodeEdgesView: View {
     let model: LayoutModel
     let canvasSize: CGSize
+    let panOffset: CGSize
+    let zoomScale: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let center = CGPoint(
+                x: size.width / 2 + panOffset.width,
+                y: size.height / 2 + panOffset.height
+            )
             let nodeMap = Dictionary(uniqueKeysWithValues: model.nodes.map { ($0.id, $0) })
 
             for edge in model.edges {
@@ -230,12 +321,12 @@ struct NodeEdgesView: View {
                 }
 
                 let fromPoint = CGPoint(
-                    x: center.x + CGFloat(fromNode.x),
-                    y: center.y + CGFloat(fromNode.y)
+                    x: center.x + CGFloat(fromNode.x) * zoomScale,
+                    y: center.y + CGFloat(fromNode.y) * zoomScale
                 )
                 let toPoint = CGPoint(
-                    x: center.x + CGFloat(toNode.x),
-                    y: center.y + CGFloat(toNode.y)
+                    x: center.x + CGFloat(toNode.x) * zoomScale,
+                    y: center.y + CGFloat(toNode.y) * zoomScale
                 )
 
                 var path = Path()
@@ -250,13 +341,30 @@ struct NodeEdgesView: View {
 struct NodeNodesView: View {
     let model: LayoutModel
     let canvasSize: CGSize
+    let panOffset: CGSize
+    let zoomScale: CGFloat
     let onOpen: (LayoutNode) -> Void
     let onNavigate: (LayoutNode) -> Void
     let onNavigateUp: () -> Void
     @State private var hoveredNodeId: UInt32?
 
     var body: some View {
-        let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+        let center = CGPoint(
+            x: canvasSize.width / 2 + panOffset.width,
+            y: canvasSize.height / 2 + panOffset.height
+        )
+        let scaledNodes = model.nodes.map { node in
+            LayoutNode(
+                id: node.id,
+                name: node.name,
+                path: node.path,
+                entry_type: node.entry_type,
+                x: node.x * Float(zoomScale),
+                y: node.y * Float(zoomScale),
+                radius: node.radius * Float(zoomScale),
+                is_center: node.is_center
+            )
+        }
         let placer = LabelPlacer(
             font: NSFont.systemFont(ofSize: 11),
             baseOffset: 10,
@@ -265,11 +373,11 @@ struct NodeNodesView: View {
             maxLabelWidth: 120,
             nodePadding: 6
         )
-        let labelPlacements = placer.placements(for: model.nodes, center: center)
-        let nodeMap = Dictionary(uniqueKeysWithValues: model.nodes.map { ($0.id, $0) })
+        let labelPlacements = placer.placements(for: scaledNodes, center: center)
+        let nodeMap = Dictionary(uniqueKeysWithValues: scaledNodes.map { ($0.id, $0) })
 
         ZStack {
-            ForEach(model.nodes) { node in
+            ForEach(scaledNodes) { node in
                 let position = CGPoint(
                     x: center.x + CGFloat(node.x),
                     y: center.y + CGFloat(node.y)

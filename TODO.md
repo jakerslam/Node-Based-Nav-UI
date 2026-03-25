@@ -42,3 +42,5 @@
 - Add IPC skeleton for indexer stub
 - Add label truncation + hover reveal
 - Prevent label overlap with nodes
+- Implement indexer GetSnapshot handler with sqlite cache
+- Add zoom/pan with inertia
