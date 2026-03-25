@@ -1,0 +1,34 @@
+# TODO
+
+## Architecture + Scaffolding
+- Expose layout config via UI controls (optional)
+
+## Prototype Shell (macOS first)
+- Local filesystem adapter + metadata collection
+- File open handler
+
+## UX + Interaction
+- Back control inside center node
+- Hover/click affordances and selection state
+- Zoom/pan (if needed)
+
+## Systems
+- Add background indexing daemon design
+- Optional indexer daemon design
+
+## Docs
+- Add initial decisions in `DECISIONS.md`
+
+## Completed
+- Create Rust workspace in `core/` with layout engine skeleton
+- Define FFI boundary types (`DirectorySnapshot`, `LayoutModel`)
+- Add test fixtures for layout determinism
+- SwiftUI canvas with placeholder center node
+- Wire FFI boundary into macOS shell
+- Basic node rendering from layout model
+- Local filesystem adapter + metadata collection
+- File open handler
+- Add layout parameter tuning config (min/max radius, spacing)
+- Add snapshot validation rules
+- Add file watcher integration for live updates
+- Improve directory size estimation using metadata

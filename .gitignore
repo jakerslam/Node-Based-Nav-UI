@@ -1,0 +1,18 @@
+# Local-only enforcement docs
+CODEX_ENFORCER.md
+DOD.md
+
+# OS / build
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Rust
+/target/
+
+# Node / tooling (if any)
+/node_modules/
+
+# Logs
+*.log
