@@ -51,6 +51,7 @@ pub struct LayoutConfig {
     pub max_child_radius: f32,
     pub base_ring_padding: f32,
     pub ring_step: f32,
+    pub min_node_gap: f32,
 }
 
 impl Default for LayoutConfig {
@@ -60,6 +61,7 @@ impl Default for LayoutConfig {
             max_child_radius: 48.0,
             base_ring_padding: 16.0,
             ring_step: 10.0,
+            min_node_gap: 8.0,
         }
     }
 }
@@ -76,6 +78,7 @@ pub enum SnapshotError {
 pub enum ConfigError {
     NonPositiveRadius,
     InvalidScaleRatio,
+    NegativeGap,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +116,10 @@ fn validate_config(config: &LayoutConfig) -> Result<(), ConfigError> {
     let expected = config.min_child_radius * 2.0;
     if (config.max_child_radius - expected).abs() > 0.001 {
         return Err(ConfigError::InvalidScaleRatio);
+    }
+
+    if config.min_node_gap < 0.0 {
+        return Err(ConfigError::NegativeGap);
     }
 
     Ok(())
@@ -161,14 +168,8 @@ pub fn layout_directory_with_config(
         (acc.0.min(e.size_bytes), acc.1.max(e.size_bytes))
     });
 
-    let n = entries.len() as f32;
-    let ring_radius = center_radius
-        + config.max_child_radius
-        + config.base_ring_padding
-        + config.ring_step * n.sqrt();
-    let angle_step = (std::f32::consts::TAU) / n;
-
-    for (i, entry) in entries.into_iter().enumerate() {
+    let mut radii: Vec<f32> = Vec::with_capacity(entries.len());
+    for entry in entries.iter() {
         let size_norm = if max_size == min_size {
             1.0
         } else {
@@ -178,26 +179,79 @@ pub fn layout_directory_with_config(
 
         let radius = config.min_child_radius
             + size_norm * (config.max_child_radius - config.min_child_radius);
-        let angle = angle_step * i as f32;
-        let x = ring_radius * angle.cos();
-        let y = ring_radius * angle.sin();
+        radii.push(radius);
+    }
 
-        let node_id = (i as u32) + 1;
-        nodes.push(LayoutNode {
-            id: node_id,
-            name: entry.name,
-            path: entry.path,
-            entry_type: entry.entry_type,
-            x,
-            y,
-            radius,
-            is_center: false,
-        });
+    let mut index = 0usize;
+    let mut ring_index = 0usize;
+    let base_ring_radius = center_radius + config.max_child_radius + config.base_ring_padding;
 
-        edges.push(LayoutEdge {
-            from_id: center_id,
-            to_id: node_id,
-        });
+    while index < entries.len() {
+        let mut ring_radius = base_ring_radius + config.ring_step * ring_index as f32;
+
+        let mut required_first = (radii[index] * 2.0) + config.min_node_gap;
+        if required_first <= 0.0 {
+            required_first = 1.0;
+        }
+
+        let mut circumference = std::f32::consts::TAU * ring_radius;
+        if required_first > circumference {
+            ring_radius = required_first / std::f32::consts::TAU;
+            circumference = std::f32::consts::TAU * ring_radius;
+        }
+
+        let mut count = 0usize;
+        let mut required_total = 0.0f32;
+        while index + count < entries.len() {
+            let required = (radii[index + count] * 2.0) + config.min_node_gap;
+            if required_total + required > circumference && count > 0 {
+                break;
+            }
+            required_total += required;
+            count += 1;
+            if required_total > circumference {
+                break;
+            }
+        }
+
+        if required_total > circumference {
+            ring_radius = required_total / std::f32::consts::TAU;
+            circumference = std::f32::consts::TAU * ring_radius;
+        }
+
+        let mut arc_cursor = 0.0f32;
+        for offset in 0..count {
+            let entry = entries[index + offset].clone();
+            let radius = radii[index + offset];
+            let required = (radius * 2.0) + config.min_node_gap;
+
+            let angle = ((arc_cursor + (required / 2.0)) / required_total)
+                * std::f32::consts::TAU;
+            let x = ring_radius * angle.cos();
+            let y = ring_radius * angle.sin();
+
+            let node_id = (index as u32) + (offset as u32) + 1;
+            nodes.push(LayoutNode {
+                id: node_id,
+                name: entry.name,
+                path: entry.path,
+                entry_type: entry.entry_type,
+                x,
+                y,
+                radius,
+                is_center: false,
+            });
+
+            edges.push(LayoutEdge {
+                from_id: center_id,
+                to_id: node_id,
+            });
+
+            arc_cursor += required;
+        }
+
+        index += count.max(1);
+        ring_index += 1;
     }
 
     Ok(LayoutModel {

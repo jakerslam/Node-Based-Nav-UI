@@ -63,6 +63,7 @@ fn config_allows_radius_tuning_with_ratio() {
         max_child_radius: 60.0,
         base_ring_padding: 20.0,
         ring_step: 12.0,
+        min_node_gap: 6.0,
     };
 
     let model = core_engine::layout_directory_with_config(&snapshot, 60.0, &config)
@@ -81,4 +82,28 @@ fn config_allows_radius_tuning_with_ratio() {
 
     assert_eq!(min, 30.0);
     assert_eq!(max, 60.0);
+}
+
+#[test]
+fn snapshot_validation_rejects_duplicate_paths() {
+    let snapshot = DirectorySnapshot {
+        path: "/root".to_string(),
+        entries: vec![
+            DirectoryEntry {
+                name: "dup".to_string(),
+                path: "/root/dup".to_string(),
+                entry_type: EntryType::File,
+                size_bytes: 1,
+            },
+            DirectoryEntry {
+                name: "dup2".to_string(),
+                path: "/root/dup".to_string(),
+                entry_type: EntryType::File,
+                size_bytes: 2,
+            },
+        ],
+    };
+
+    let result = layout_directory(&snapshot, 60.0);
+    assert!(result.is_err());
 }

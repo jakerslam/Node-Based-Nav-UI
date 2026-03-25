@@ -44,11 +44,13 @@ struct LayoutConfig: Codable {
     let max_child_radius: Float
     let base_ring_padding: Float
     let ring_step: Float
+    let min_node_gap: Float
 
     static let `default` = LayoutConfig(
         min_child_radius: 24,
         max_child_radius: 48,
         base_ring_padding: 16,
-        ring_step: 10
+        ring_step: 10,
+        min_node_gap: 8
     )
 }

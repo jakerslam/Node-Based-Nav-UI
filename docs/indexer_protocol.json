@@ -1,0 +1,51 @@
+{
+  "version": "1.0",
+  "types": {
+    "DirectorySnapshot": {
+      "path": "string",
+      "entries": ["DirectoryEntry"]
+    },
+    "DirectoryEntry": {
+      "name": "string",
+      "path": "string",
+      "entry_type": "file|directory",
+      "size_bytes": "uint64",
+      "mtime": "int64"
+    },
+    "Error": {
+      "code": "string",
+      "message": "string"
+    }
+  },
+  "requests": {
+    "GetSnapshot": {
+      "path": "string"
+    },
+    "Invalidate": {
+      "path": "string"
+    },
+    "Search": {
+      "query": "string",
+      "mode": "prefix|contains"
+    }
+  },
+  "responses": {
+    "GetSnapshot": {
+      "ok": "DirectorySnapshot",
+      "error": "Error"
+    },
+    "Invalidate": {
+      "ok": "bool",
+      "error": "Error"
+    },
+    "Search": {
+      "ok": ["string"],
+      "error": "Error"
+    }
+  },
+  "events": {
+    "DirectoryChanged": {
+      "path": "string"
+    }
+  }
+}

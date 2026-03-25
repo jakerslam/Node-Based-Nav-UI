@@ -7,19 +7,26 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var watcher = DirectoryWatcher()
     @State private var reloadWorkItem: DispatchWorkItem?
-    @State private var minChildRadius: Float = LayoutConfig.default.min_child_radius
-    @State private var baseRingPadding: Float = LayoutConfig.default.base_ring_padding
-    @State private var ringStep: Float = LayoutConfig.default.ring_step
+    @AppStorage("layout_min_child_radius") private var minChildRadius: Double =
+        Double(LayoutConfig.default.min_child_radius)
+    @AppStorage("layout_base_ring_padding") private var baseRingPadding: Double =
+        Double(LayoutConfig.default.base_ring_padding)
+    @AppStorage("layout_ring_step") private var ringStep: Double =
+        Double(LayoutConfig.default.ring_step)
+
+    private let minNodeGap: Float = LayoutConfig.default.min_node_gap
 
     private let adapter = FileSystemAdapter()
     private let engine = LayoutEngine()
     private let centerRadius: Float = 80
     private var layoutConfig: LayoutConfig {
-        LayoutConfig(
-            min_child_radius: minChildRadius,
-            max_child_radius: minChildRadius * 2,
-            base_ring_padding: baseRingPadding,
-            ring_step: ringStep
+        let minRadius = Float(minChildRadius)
+        return LayoutConfig(
+            min_child_radius: minRadius,
+            max_child_radius: minRadius * 2,
+            base_ring_padding: Float(baseRingPadding),
+            ring_step: Float(ringStep),
+            min_node_gap: minNodeGap
         )
     }
 
@@ -123,9 +130,9 @@ struct ContentView: View {
 }
 
 struct LayoutControlsView: View {
-    @Binding var minChildRadius: Float
-    @Binding var baseRingPadding: Float
-    @Binding var ringStep: Float
+    @Binding var minChildRadius: Double
+    @Binding var baseRingPadding: Double
+    @Binding var ringStep: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -170,10 +177,10 @@ struct LayoutControlsView: View {
 
 struct ControlRow: View {
     let title: String
-    let value: Float
-    let range: ClosedRange<Float>
-    let step: Float
-    let onChange: (Float) -> Void
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -188,11 +195,11 @@ struct ControlRow: View {
 
             Slider(
                 value: Binding(
-                    get: { Double(value) },
-                    set: { onChange(Float($0)) }
+                    get: { value },
+                    set: { onChange($0) }
                 ),
-                in: Double(range.lowerBound)...Double(range.upperBound),
-                step: Double(step)
+                in: range,
+                step: step
             )
         }
     }

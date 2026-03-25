@@ -1,7 +1,7 @@
 # TODO
 
 ## Architecture + Scaffolding
-- Add IPC protocol definition for indexer (if built)
+- Define IPC protocol for indexer
 
 ## Prototype Shell (macOS first)
 - Local filesystem adapter + metadata collection
@@ -34,3 +34,5 @@
 - Improve directory size estimation using metadata
 - Expose layout config via UI controls
 - Add background indexing daemon design document
+- Add IPC protocol definition for indexer
+- Persist layout controls between launches

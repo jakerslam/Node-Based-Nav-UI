@@ -21,6 +21,7 @@ Maintain a cached view of filesystem metadata so the UI can load large directori
 - macOS: XPC service
 - Windows: named pipes
 - Linux: DBus or UNIX domain sockets
+- Protocol definition: `docs/indexer_protocol.json`
 
 ## API (Sketch)
 - `GetSnapshot(path) -> DirectorySnapshot`
