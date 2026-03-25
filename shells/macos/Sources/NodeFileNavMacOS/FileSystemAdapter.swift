@@ -2,8 +2,13 @@ import Foundation
 
 struct FileSystemAdapter {
     private let manager = FileManager.default
+    private let indexerClient = IndexerClient()
 
     func snapshot(at path: String) throws -> DirectorySnapshot {
+        if let snapshot = indexerClient.getSnapshot(path: path) {
+            return snapshot
+        }
+
         let url = URL(fileURLWithPath: path)
         let keys: [URLResourceKey] = [
             .isDirectoryKey,

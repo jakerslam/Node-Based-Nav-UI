@@ -13,3 +13,9 @@ cargo build -p core_ffi
 cd /Users/jay/Coding/Node\ File\ Nav/shells/macos
 DYLD_LIBRARY_PATH=../../core/target/debug swift run
 ```
+
+## Optional: Start Indexer (IPC)
+```
+cd /Users/jay/Coding/Node\ File\ Nav/services/indexer
+cargo run
+```

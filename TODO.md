@@ -44,3 +44,4 @@
 - Prevent label overlap with nodes
 - Implement indexer GetSnapshot handler with sqlite cache
 - Add zoom/pan with inertia
+- Wire macOS shell to indexer IPC
